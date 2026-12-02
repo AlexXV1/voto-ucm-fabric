@@ -1,0 +1,40 @@
+# Base de datos externa (off-chain) de la aplicación.
+# Uso (desde backend/):  docker compose up -d
+# Puerto 5434 en el host para no chocar con otros PostgreSQL locales (5432/5433).
+name: votacion-app
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: votacion-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-votacion}
+      POSTGRES_USER: ${PGUSER:-votacion_app}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Defina PGPASSWORD en backend/.env}
+      TZ: America/Santiago
+    ports:
+      - "${PGPORT:-5434}:5432"
+    volumes:
+      - votacion-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Servidor de correo LOCAL para desarrollo: recibe por SMTP (1025) los correos de
+  # verificación y los muestra en http://localhost:8025. Ningún correo sale del equipo.
+  # En producción se reemplaza por el SMTP institucional (variables SMTP_* en .env).
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    container_name: votacion-mailpit
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    environment:
+      MP_MAX_MESSAGES: 500
+
+volumes:
+  votacion-pgdata:

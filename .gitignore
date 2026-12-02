@@ -1,0 +1,39 @@
+# --- Material criptográfico y artefactos generados por la red (NUNCA a Git) ---
+network/organizations/peerOrganizations/
+network/organizations/ordererOrganizations/
+network/organizations/fabric-ca/*/
+!network/organizations/fabric-ca/.gitkeep
+network/channel-artifacts/
+*.tar.gz
+*.block
+*.pb
+
+# --- Secretos y configuración local ---
+.env
+.env.*
+!.env.example
+backend/.secrets/
+
+# --- Salidas de los scripts (logs de red, demo, consultas, capturas) ---
+evidencias/
+
+# --- Dependencias y compilados ---
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+__pycache__/
+
+# --- Pruebas E2E ---
+frontend/test-results/
+frontend/playwright-report/
+
+# --- Sistema / editor ---
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.log

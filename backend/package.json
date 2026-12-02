@@ -1,0 +1,36 @@
+{
+  "name": "votacion-backend",
+  "version": "1.0.0",
+  "description": "API REST (Express) que conecta la aplicación de votación con Hyperledger Fabric (Gateway) y PostgreSQL",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "db:migrar": "node scripts/migrar.js",
+    "db:semilla": "node scripts/semilla.js",
+    "test": "node --test --test-reporter=spec \"test/unit/**/*.test.js\"",
+    "test:integracion": "node ../scripts/demo-e2e.mjs && node ../scripts/prueba-cuentas.mjs"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.7",
+    "@hyperledger/fabric-gateway": "1.13.0",
+    "@hyperledger/fabric-protos": "0.3.7",
+    "bcryptjs": "3.0.3",
+    "cors": "2.8.6",
+    "express": "5.3.0",
+    "helmet": "8.3.0",
+    "jsonwebtoken": "9.0.3",
+    "nodemailer": "10.5.0",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "supertest": "7.3.2"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "votacion-chaincode",
+  "version": "1.0.0",
+  "description": "Chaincode de votación estudiantil UCM sobre Hyperledger Fabric (Avance 3)",
+  "main": "index.js",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "fabric-chaincode-node start",
+    "test": "node --test --test-reporter=spec \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "fabric-contract-api": "2.5.8",
+    "fabric-shim": "2.5.8"
+  }
+}

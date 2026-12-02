@@ -1,0 +1,280 @@
+# =============================================================================
+# Nodos de la red: 3 orderers Raft (OrdererMSP) y 4 peers de 3 organizaciones,
+# más el contenedor "cli" (fabric-tools) desde donde se ejecutan los comandos
+# peer / configtxgen / osnadmin.
+#
+#   orderer1.example.com  :7050  admin :7053   ┐
+#   orderer2.example.com  :8050  admin :8053   ├ consenters etcdraft (quórum 2 de 3)
+#   orderer3.example.com  :9050  admin :9053   ┘
+#   peer0.comite.example.com        :7051  endosante + validador (ancla)
+#   peer1.comite.example.com        :8051  SOLO validador (sin chaincode)
+#   peer0.universidad.example.com   :9051  endosante + validador (ancla)
+#   peer0.observadores.example.com  :10051 endosante + validador (ancla)
+#
+# Los puertos internos son iguales a los del host para que las direcciones que
+# anuncian los nodos (gossip / discovery) sean las mismas dentro y fuera de Docker.
+# =============================================================================
+
+networks:
+  votacion:
+    name: votacion_net
+
+volumes:
+  orderer1.example.com:
+  orderer2.example.com:
+  orderer3.example.com:
+  peer0.comite.example.com:
+  peer1.comite.example.com:
+  peer0.universidad.example.com:
+  peer0.observadores.example.com:
+
+# ----------------------------------------------------------------------------
+# Configuración común del orderer (variables ORDERER_* sobrescriben orderer.yaml)
+# ----------------------------------------------------------------------------
+x-orderer-env: &orderer-env
+  FABRIC_LOGGING_SPEC: INFO
+  ORDERER_GENERAL_LISTENADDRESS: 0.0.0.0
+  ORDERER_GENERAL_LOCALMSPID: OrdererMSP                 # firma como OrdererMSP
+  ORDERER_GENERAL_LOCALMSPDIR: /var/hyperledger/orderer/msp
+  # TLS del servicio Broadcast/Deliver (clientes y peers)
+  ORDERER_GENERAL_TLS_ENABLED: "true"
+  ORDERER_GENERAL_TLS_PRIVATEKEY: /var/hyperledger/orderer/tls/server.key
+  ORDERER_GENERAL_TLS_CERTIFICATE: /var/hyperledger/orderer/tls/server.crt
+  ORDERER_GENERAL_TLS_ROOTCAS: "[/var/hyperledger/orderer/tls/ca.crt]"
+  # Clúster Raft: TLS mutuo entre los nodos de ordenamiento
+  ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE: /var/hyperledger/orderer/tls/server.crt
+  ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY: /var/hyperledger/orderer/tls/server.key
+  ORDERER_GENERAL_CLUSTER_ROOTCAS: "[/var/hyperledger/orderer/tls/ca.crt]"
+  # Sin canal de sistema: el orderer arranca vacío y se une a canales por API (osnadmin)
+  ORDERER_GENERAL_BOOTSTRAPMETHOD: none
+  ORDERER_CHANNELPARTICIPATION_ENABLED: "true"
+  ORDERER_ADMIN_TLS_ENABLED: "true"
+  ORDERER_ADMIN_TLS_CERTIFICATE: /var/hyperledger/orderer/tls/server.crt
+  ORDERER_ADMIN_TLS_PRIVATEKEY: /var/hyperledger/orderer/tls/server.key
+  ORDERER_ADMIN_TLS_ROOTCAS: "[/var/hyperledger/orderer/tls/ca.crt]"
+  ORDERER_ADMIN_TLS_CLIENTROOTCAS: "[/var/hyperledger/orderer/tls/ca.crt]"
+  ORDERER_METRICS_PROVIDER: prometheus
+
+# ----------------------------------------------------------------------------
+# Configuración común del peer (variables CORE_* sobrescriben core.yaml)
+# ----------------------------------------------------------------------------
+x-peer-env: &peer-env
+  FABRIC_LOGGING_SPEC: INFO
+  CORE_PEER_TLS_ENABLED: "true"
+  CORE_PEER_TLS_CERT_FILE: /etc/hyperledger/fabric/tls/server.crt
+  CORE_PEER_TLS_KEY_FILE: /etc/hyperledger/fabric/tls/server.key
+  CORE_PEER_TLS_ROOTCERT_FILE: /etc/hyperledger/fabric/tls/ca.crt
+  CORE_PEER_MSPCONFIGPATH: /etc/hyperledger/fabric/msp
+  CORE_PEER_PROFILE_ENABLED: "false"
+  # El peer lanza el contenedor del chaincode a través del socket de Docker
+  CORE_VM_ENDPOINT: unix:///host/var/run/docker.sock
+  CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE: votacion_net
+  CORE_CHAINCODE_NODE_RUNTIME: hyperledger/fabric-nodeenv:${NODEENV_VERSION}
+  CORE_CHAINCODE_EXECUTETIMEOUT: 300s
+  # World state en LevelDB (embebido en el peer)
+  CORE_LEDGER_STATE_STATEDATABASE: goleveldb
+  # Fabric Gateway habilitado (coordina endoso, envío al orderer y espera del commit)
+  CORE_PEER_GATEWAY_ENABLED: "true"
+  CORE_METRICS_PROVIDER: prometheus
+
+services:
+
+  # ===================== ORDERERS (Raft) =====================
+  orderer1.example.com:
+    image: hyperledger/fabric-orderer:${FABRIC_VERSION}
+    container_name: orderer1.example.com
+    environment:
+      <<: *orderer-env
+      ORDERER_GENERAL_LISTENPORT: 7050
+      ORDERER_ADMIN_LISTENADDRESS: 0.0.0.0:7053
+      ORDERER_OPERATIONS_LISTENADDRESS: 0.0.0.0:9443
+    command: orderer
+    working_dir: /root
+    ports:
+      - "7050:7050"
+      - "7053:7053"
+    volumes:
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer1.example.com/msp:/var/hyperledger/orderer/msp
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer1.example.com/tls:/var/hyperledger/orderer/tls
+      - orderer1.example.com:/var/hyperledger/production/orderer
+    networks:
+      - votacion
+
+  orderer2.example.com:
+    image: hyperledger/fabric-orderer:${FABRIC_VERSION}
+    container_name: orderer2.example.com
+    environment:
+      <<: *orderer-env
+      ORDERER_GENERAL_LISTENPORT: 8050
+      ORDERER_ADMIN_LISTENADDRESS: 0.0.0.0:8053
+      ORDERER_OPERATIONS_LISTENADDRESS: 0.0.0.0:9443
+    command: orderer
+    working_dir: /root
+    ports:
+      - "8050:8050"
+      - "8053:8053"
+    volumes:
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer2.example.com/msp:/var/hyperledger/orderer/msp
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer2.example.com/tls:/var/hyperledger/orderer/tls
+      - orderer2.example.com:/var/hyperledger/production/orderer
+    networks:
+      - votacion
+
+  orderer3.example.com:
+    image: hyperledger/fabric-orderer:${FABRIC_VERSION}
+    container_name: orderer3.example.com
+    environment:
+      <<: *orderer-env
+      ORDERER_GENERAL_LISTENPORT: 9050
+      ORDERER_ADMIN_LISTENADDRESS: 0.0.0.0:9053
+      ORDERER_OPERATIONS_LISTENADDRESS: 0.0.0.0:9443
+    command: orderer
+    working_dir: /root
+    ports:
+      - "9050:9050"
+      - "9053:9053"
+    volumes:
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer3.example.com/msp:/var/hyperledger/orderer/msp
+      - ../organizations/ordererOrganizations/example.com/orderers/orderer3.example.com/tls:/var/hyperledger/orderer/tls
+      - orderer3.example.com:/var/hyperledger/production/orderer
+    networks:
+      - votacion
+
+  # ===================== PEERS =====================
+  peer0.comite.example.com:
+    image: hyperledger/fabric-peer:${FABRIC_VERSION}
+    container_name: peer0.comite.example.com
+    environment:
+      <<: *peer-env
+      CORE_PEER_ID: peer0.comite.example.com
+      CORE_PEER_LOCALMSPID: ComiteMSP
+      CORE_PEER_ADDRESS: peer0.comite.example.com:7051
+      CORE_PEER_LISTENADDRESS: 0.0.0.0:7051
+      CORE_PEER_CHAINCODEADDRESS: peer0.comite.example.com:7052
+      CORE_PEER_CHAINCODELISTENADDRESS: 0.0.0.0:7052
+      CORE_PEER_GOSSIP_BOOTSTRAP: peer1.comite.example.com:8051
+      CORE_PEER_GOSSIP_EXTERNALENDPOINT: peer0.comite.example.com:7051
+      CORE_OPERATIONS_LISTENADDRESS: 0.0.0.0:9444
+    command: peer node start
+    working_dir: /root
+    ports:
+      - "7051:7051"
+    volumes:
+      - ../organizations/peerOrganizations/comite.example.com/peers/peer0.comite.example.com/msp:/etc/hyperledger/fabric/msp
+      - ../organizations/peerOrganizations/comite.example.com/peers/peer0.comite.example.com/tls:/etc/hyperledger/fabric/tls
+      - peer0.comite.example.com:/var/hyperledger/production
+      - /var/run/docker.sock:/host/var/run/docker.sock
+    depends_on:
+      - orderer1.example.com
+    networks:
+      - votacion
+
+  peer1.comite.example.com:
+    image: hyperledger/fabric-peer:${FABRIC_VERSION}
+    container_name: peer1.comite.example.com
+    environment:
+      <<: *peer-env
+      CORE_PEER_ID: peer1.comite.example.com
+      CORE_PEER_LOCALMSPID: ComiteMSP
+      CORE_PEER_ADDRESS: peer1.comite.example.com:8051
+      CORE_PEER_LISTENADDRESS: 0.0.0.0:8051
+      CORE_PEER_CHAINCODEADDRESS: peer1.comite.example.com:8052
+      CORE_PEER_CHAINCODELISTENADDRESS: 0.0.0.0:8052
+      CORE_PEER_GOSSIP_BOOTSTRAP: peer0.comite.example.com:7051
+      CORE_PEER_GOSSIP_EXTERNALENDPOINT: peer1.comite.example.com:8051
+      CORE_OPERATIONS_LISTENADDRESS: 0.0.0.0:9444
+    command: peer node start
+    working_dir: /root
+    ports:
+      - "8051:8051"
+    volumes:
+      - ../organizations/peerOrganizations/comite.example.com/peers/peer1.comite.example.com/msp:/etc/hyperledger/fabric/msp
+      - ../organizations/peerOrganizations/comite.example.com/peers/peer1.comite.example.com/tls:/etc/hyperledger/fabric/tls
+      - peer1.comite.example.com:/var/hyperledger/production
+      - /var/run/docker.sock:/host/var/run/docker.sock
+    depends_on:
+      - orderer1.example.com
+    networks:
+      - votacion
+
+  peer0.universidad.example.com:
+    image: hyperledger/fabric-peer:${FABRIC_VERSION}
+    container_name: peer0.universidad.example.com
+    environment:
+      <<: *peer-env
+      CORE_PEER_ID: peer0.universidad.example.com
+      CORE_PEER_LOCALMSPID: UniversidadMSP
+      CORE_PEER_ADDRESS: peer0.universidad.example.com:9051
+      CORE_PEER_LISTENADDRESS: 0.0.0.0:9051
+      CORE_PEER_CHAINCODEADDRESS: peer0.universidad.example.com:9052
+      CORE_PEER_CHAINCODELISTENADDRESS: 0.0.0.0:9052
+      CORE_PEER_GOSSIP_BOOTSTRAP: peer0.universidad.example.com:9051
+      CORE_PEER_GOSSIP_EXTERNALENDPOINT: peer0.universidad.example.com:9051
+      CORE_OPERATIONS_LISTENADDRESS: 0.0.0.0:9444
+    command: peer node start
+    working_dir: /root
+    ports:
+      - "9051:9051"
+    volumes:
+      - ../organizations/peerOrganizations/universidad.example.com/peers/peer0.universidad.example.com/msp:/etc/hyperledger/fabric/msp
+      - ../organizations/peerOrganizations/universidad.example.com/peers/peer0.universidad.example.com/tls:/etc/hyperledger/fabric/tls
+      - peer0.universidad.example.com:/var/hyperledger/production
+      - /var/run/docker.sock:/host/var/run/docker.sock
+    depends_on:
+      - orderer1.example.com
+    networks:
+      - votacion
+
+  peer0.observadores.example.com:
+    image: hyperledger/fabric-peer:${FABRIC_VERSION}
+    container_name: peer0.observadores.example.com
+    environment:
+      <<: *peer-env
+      CORE_PEER_ID: peer0.observadores.example.com
+      CORE_PEER_LOCALMSPID: ObservadoresMSP
+      CORE_PEER_ADDRESS: peer0.observadores.example.com:10051
+      CORE_PEER_LISTENADDRESS: 0.0.0.0:10051
+      CORE_PEER_CHAINCODEADDRESS: peer0.observadores.example.com:10052
+      CORE_PEER_CHAINCODELISTENADDRESS: 0.0.0.0:10052
+      CORE_PEER_GOSSIP_BOOTSTRAP: peer0.observadores.example.com:10051
+      CORE_PEER_GOSSIP_EXTERNALENDPOINT: peer0.observadores.example.com:10051
+      CORE_OPERATIONS_LISTENADDRESS: 0.0.0.0:9444
+    command: peer node start
+    working_dir: /root
+    ports:
+      - "10051:10051"
+    volumes:
+      - ../organizations/peerOrganizations/observadores.example.com/peers/peer0.observadores.example.com/msp:/etc/hyperledger/fabric/msp
+      - ../organizations/peerOrganizations/observadores.example.com/peers/peer0.observadores.example.com/tls:/etc/hyperledger/fabric/tls
+      - peer0.observadores.example.com:/var/hyperledger/production
+      - /var/run/docker.sock:/host/var/run/docker.sock
+    depends_on:
+      - orderer1.example.com
+    networks:
+      - votacion
+
+  # ===================== CLI de administración =====================
+  # Contiene peer, configtxgen, configtxlator, osnadmin y jq (fabric-tools).
+  # Monta la raíz del proyecto en /work. Uso: docker exec -it cli bash
+  cli:
+    image: hyperledger/fabric-tools:${FABRIC_VERSION}
+    container_name: cli
+    tty: true
+    stdin_open: true
+    working_dir: /work
+    command: /bin/bash
+    environment:
+      - FABRIC_LOGGING_SPEC=WARNING
+      - CHANNEL_NAME=${CHANNEL_NAME}
+      - CC_NAME=${CC_NAME}
+      - CC_VERSION=${CC_VERSION}
+      - CC_SEQUENCE=${CC_SEQUENCE}
+    volumes:
+      - ../..:/work
+    depends_on:
+      - peer0.comite.example.com
+      - peer1.comite.example.com
+      - peer0.universidad.example.com
+      - peer0.observadores.example.com
+    networks:
+      - votacion

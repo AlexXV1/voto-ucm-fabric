@@ -1,0 +1,218 @@
+# =============================================================================
+# configtx.yaml — Topología y políticas del canal "canal-electoral".
+#
+# configtxgen lee este archivo UNA vez para generar el bloque génesis del canal:
+#   configtxgen -profile CanalElectoral -channelID canal-electoral \
+#               -outputBlock ../channel-artifacts/canal-electoral.block
+# Después, la configuración vigente vive en los bloques de configuración del
+# propio canal (se lee con `peer channel fetch config` + configtxlator).
+#
+# Las rutas relativas (MSPDir, certificados) se resuelven desde esta carpeta.
+# =============================================================================
+
+################################################################################
+#   ORGANIZACIONES
+################################################################################
+Organizations:
+
+  # --- Servicio de ordenamiento (3 nodos Raft) ---
+  - &OrdererOrg
+    Name: OrdererMSP
+    ID: OrdererMSP
+    MSPDir: ../organizations/ordererOrganizations/example.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('OrdererMSP.member')"
+      Writers:
+        Type: Signature
+        Rule: "OR('OrdererMSP.member')"
+      Admins:
+        Type: Signature
+        Rule: "OR('OrdererMSP.admin')"
+    OrdererEndpoints:
+      - orderer1.example.com:7050
+      - orderer2.example.com:8050
+      - orderer3.example.com:9050
+
+  # --- Comité Electoral (TRICEL): organiza la elección ---
+  - &Comite
+    Name: ComiteMSP
+    ID: ComiteMSP
+    MSPDir: ../organizations/peerOrganizations/comite.example.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('ComiteMSP.admin', 'ComiteMSP.peer', 'ComiteMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('ComiteMSP.admin', 'ComiteMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('ComiteMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('ComiteMSP.peer')"
+    AnchorPeers:
+      - Host: peer0.comite.example.com
+        Port: 7051
+
+  # --- Secretaría General UCM: garante institucional ---
+  - &Universidad
+    Name: UniversidadMSP
+    ID: UniversidadMSP
+    MSPDir: ../organizations/peerOrganizations/universidad.example.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('UniversidadMSP.admin', 'UniversidadMSP.peer', 'UniversidadMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('UniversidadMSP.admin', 'UniversidadMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('UniversidadMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('UniversidadMSP.peer')"
+    AnchorPeers:
+      - Host: peer0.universidad.example.com
+        Port: 9051
+
+  # --- Observadores (apoderados de listas): auditan con su propio peer ---
+  - &Observadores
+    Name: ObservadoresMSP
+    ID: ObservadoresMSP
+    MSPDir: ../organizations/peerOrganizations/observadores.example.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('ObservadoresMSP.admin', 'ObservadoresMSP.peer', 'ObservadoresMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('ObservadoresMSP.admin', 'ObservadoresMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('ObservadoresMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('ObservadoresMSP.peer')"
+    AnchorPeers:
+      - Host: peer0.observadores.example.com
+        Port: 10051
+
+################################################################################
+#   CAPABILITIES: versión de funcionalidades que deben soportar todos los nodos
+################################################################################
+Capabilities:
+  Channel: &ChannelCapabilities
+    V2_0: true
+  Orderer: &OrdererCapabilities
+    V2_0: true
+  Application: &ApplicationCapabilities
+    V2_5: true
+
+################################################################################
+#   APLICACIÓN: políticas para chaincodes y aplicaciones
+################################################################################
+Application: &ApplicationDefaults
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"            # modificar el canal: 2 de 3 administradores
+    LifecycleEndorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"       # aprobar/activar un chaincode: 2 de 3 organizaciones
+    Endorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"       # política de endoso por defecto del canal
+  Capabilities:
+    <<: *ApplicationCapabilities
+
+################################################################################
+#   ORDERER: consenso Raft y corte de bloques
+################################################################################
+Orderer: &OrdererDefaults
+  OrdererType: etcdraft
+  EtcdRaft:
+    Consenters:
+      - Host: orderer1.example.com
+        Port: 7050
+        ClientTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer1.example.com/tls/server.crt
+        ServerTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer1.example.com/tls/server.crt
+      - Host: orderer2.example.com
+        Port: 8050
+        ClientTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer2.example.com/tls/server.crt
+        ServerTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer2.example.com/tls/server.crt
+      - Host: orderer3.example.com
+        Port: 9050
+        ClientTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer3.example.com/tls/server.crt
+        ServerTLSCert: ../organizations/ordererOrganizations/example.com/orderers/orderer3.example.com/tls/server.crt
+    Options:
+      TickInterval: 500ms         # cada cuánto "late" el reloj lógico de Raft
+      ElectionTick: 10            # ticks sin latido del líder antes de convocar elección (~5 s)
+      HeartbeatTick: 1            # el líder envía un latido por tick
+      MaxInflightBlocks: 5
+      SnapshotIntervalSize: 16 MB
+  BatchTimeout: 2s                # corta un bloque cada 2 s…
+  BatchSize:
+    MaxMessageCount: 10           # …o al juntar 10 transacciones
+    AbsoluteMaxBytes: 99 MB
+    PreferredMaxBytes: 512 KB
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+    BlockValidation:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"         # un bloque es válido si lo firma un orderer
+
+################################################################################
+#   CANAL: políticas de nivel superior
+################################################################################
+Channel: &ChannelDefaults
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+  Capabilities:
+    <<: *ChannelCapabilities
+
+################################################################################
+#   PERFILES
+################################################################################
+Profiles:
+  CanalElectoral:
+    <<: *ChannelDefaults
+    Orderer:
+      <<: *OrdererDefaults
+      Organizations:
+        - *OrdererOrg
+      Capabilities: *OrdererCapabilities
+    Application:
+      <<: *ApplicationDefaults
+      Organizations:
+        - *Comite
+        - *Universidad
+        - *Observadores
+      Capabilities: *ApplicationCapabilities

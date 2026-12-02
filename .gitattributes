@@ -1,0 +1,10 @@
+# Los scripts y configuraciones se ejecutan dentro de contenedores Linux:
+# deben conservar fin de línea LF aunque el repositorio se clone en Windows.
+* text=auto eol=lf
+*.sh   text eol=lf
+*.yaml text eol=lf
+*.yml  text eol=lf
+*.sql  text eol=lf
+*.pdf  binary
+*.png  binary
+*.jpg  binary
